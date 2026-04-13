@@ -1,0 +1,10 @@
+# Python
+.venv
+**/__pycache__
+
+# IDE
+.idea
+
+# Project
+excel/*.xlsx
+svd
