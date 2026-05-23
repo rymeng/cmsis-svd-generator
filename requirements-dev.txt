@@ -1,0 +1,6 @@
+# XML processing libraries
+lxml >= 6.0.0
+
+# Excel processing libraries
+openpyxl >= 3.0.0
+pandas >= 2.0.0
