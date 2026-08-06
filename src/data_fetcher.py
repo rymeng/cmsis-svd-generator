@@ -1,451 +1,517 @@
 import os
 import pandas
-import device
 from pathlib import Path
 from typing import List
 
+import device
 
-def get_peripheral_registers_cluster_data_from_df(
-    df_cluster, peripheral_name: str
-) -> device.ClusterData:
 
-    cluster_data_name = str(df_cluster.iloc[1, 1])
-    cluster_data_description = str(df_cluster.iloc[2, 1])
-    cluster_data_dim = int(df_cluster.iloc[3, 1])
-    cluster_data_dim_increment = int(df_cluster.iloc[4, 1])
+def get_cluster_from_df(
+        df_cluster,
+        peripheral_group_name: str
+) -> device.Cluster:
 
-    cluster_data = device.ClusterData(
-        name=cluster_data_name,
-        address_offset=cluster_data_description,
-        dim=cluster_data_dim,
-        dim_increment=cluster_data_dim_increment,
-        register=[],
-    )
+    # Basic cluster information
+    cluster_name = str(df_cluster.iloc[1, 1])
+    cluster_description = str(df_cluster.iloc[2, 1])
+    cluster_dim = str(df_cluster.iloc[3, 1])
+    cluster_dim_increment = str(df_cluster.iloc[4, 1])
 
-    register_row_index_mask = (df_cluster.index >= 7) & (df_cluster[0].notna())
-    register_row_index_list = df_cluster.index[
-        register_row_index_mask
-    ].tolist()
+    # Declare register data class list in cluster
+    register_list: List[device.Register] = []
 
-    if not register_row_index_list:
-        return cluster_data
+    # Get register row index list in "ClusterXX" sheet
+    register_row_idx_mask = (df_cluster.index >= 6) & (df_cluster[0].notna())
+    register_row_idx_list = df_cluster.index[register_row_idx_mask].tolist()
 
-    for register_row_group_index, register_row_index in enumerate(
-        register_row_index_list
-    ):
-        register_row_group_start_index = register_row_index
-        if register_row_group_index < len(register_row_index_list) - 1:
-            register_row_group_end_index = (
-                register_row_index_list[register_row_group_index + 1] - 1
+    for register_idx, register_row_idx in enumerate(register_row_idx_list):
+        # Find register row group start / end index
+        register_row_group_start_idx = register_row_idx
+        if register_idx < len(register_row_idx_list) - 1:
+            register_row_group_end_idx = (
+                (register_row_idx_list[register_idx + 1] - 1)
             )
         else:
-            register_row_group_end_index = df_cluster.dropna(how="all").index[
-                -1
-            ]
+            register_row_group_end_idx = (
+                df_cluster.dropna(how="all").index[-1]
+            )
+
+        # Get register row group
         register_row_group = df_cluster.loc[
-            register_row_group_start_index:register_row_group_end_index
+            register_row_group_start_idx:register_row_group_end_idx
         ]
 
+        # Get register row in register row group
         register_row = register_row_group.iloc[0]
 
-        register_data_name = str(register_row[0])
-        register_data_address_offset = str(register_row[1])
-        register_data_size = int(register_row[2])
-        register_data_access = str(register_row[3])
-        if register_data_access == "RO":
-            register_data_access = "read-only"
-        elif register_data_access == "WO":
-            register_data_access = "write-only"
+        # Get register information from register row
+        register_name = str(register_row[0])
+        register_address_offset = str(register_row[1])
+        register_size = str(register_row[2])
+        register_access = str(register_row[3])
+        if register_access == "RO" or register_access == "R":
+            register_access = "read-only"
+        elif register_access == "WO" or register_access == "W":
+            register_access = "write-only"
         else:
-            register_data_access = "read-write"
-        register_data_alternate_register = str(register_row[10])
-        if register_data_alternate_register == "":
-            register_data_alternate_register = None
+            register_access = "read-write"
+        if pandas.isna(register_row[10]):
+            register_alternate_register = ""
+        else:
+            register_alternate_register = str(register_row[10])
+        if pandas.isna(register_row[11]):
+            register_dim = ""
+        else:
+            register_dim = str(register_row[11])
+        if pandas.isna(register_row[12]):
+            register_dim_increment = ""
+        else:
+            register_dim_increment = str(register_row[12])
         register_data_description = (
-            peripheral_name + " " + str(register_row[4])
+            peripheral_group_name +
+            " " +
+            cluster_name +
+            " " +
+            str(register_row[4])
         )
 
-        field_row_group = []
+        # Get field row list in register row group
+        field_row_list = []
         for _, row in register_row_group.iterrows():
-            if row[5:9].notna().all():
-                field_row_group.append(row)
-
-        fields_data_list: List[device.FieldData] = []
-
-        for field_row in field_row_group:
-            field_data_name = str(field_row[5])
-            field_data_access = str(field_row[6])
-            if field_data_access == "RO":
-                field_data_access = "read-only"
-            elif field_data_access == "WO":
-                field_data_access = "write-only"
+            if pandas.isna(row[5]) or pandas.isna(row[6]) or pandas.isna(row[7]) or pandas.isna(row[8]):
+                continue
             else:
-                field_data_access = "read-write"
-            field_data_msb = int(field_row[7])
-            field_data_lsb = int(field_row[8])
-            if field_data_msb == field_data_lsb:
+                field_row_list.append(row)
+
+        # Get field class data list
+        field_list: List[device.Field] = []
+        for field_row in field_row_list:
+            field_name = str(field_row[5])
+            field_access = str(field_row[6])
+            if field_access == "RO" or field_access == "R":
+                field_access = "read-only"
+            elif field_access == "WO" or field_access == "W":
+                field_access = "write-only"
+            else:
+                field_access = "read-write"
+            field_msb = str(field_row[7])
+            field_lsb = str(field_row[8])
+            if field_msb == field_lsb:
                 filed_data_description = (
-                    peripheral_name
-                    + " "
-                    + str(field_row[5])
-                    + " "
-                    + "Bit: "
-                    + str(field_row[9])
+                        peripheral_group_name
+                        + " "
+                        + cluster_name
+                        + " "
+                        + register_name
+                        + " "
+                        + field_name
+                        + " "
+                        + str(field_row[5])
+                        + " "
+                        + "Bit: "
+                        + str(field_row[9])
                 )
             else:
                 filed_data_description = (
-                    peripheral_name
-                    + " ["
-                    + str(field_data_msb - field_data_lsb)
-                    + ":0] "
-                    + "Bits: "
-                    + str(field_row[9])
+                        peripheral_group_name
+                        + " "
+                        + cluster_name
+                        + " "
+                        + register_name
+                        + " "
+                        + field_name
+                        + " ["
+                        + str(int(field_msb) - int(field_lsb))
+                        + ":0] "
+                        + "Bits: "
+                        + str(field_row[9])
                 )
-            fields_data_list.append(
-                device.FieldData(
-                    name=field_data_name,
-                    msb=field_data_msb,
-                    lsb=field_data_lsb,
-                    access=field_data_access,
+            # Get field data class and append to list
+            field_list.append(
+                device.Field(
+                    name=field_name,
+                    msb=field_msb,
+                    lsb=field_lsb,
+                    access=field_access,
                     description=filed_data_description,
                 )
             )
-        fields_data = device.FieldsData(field=fields_data_list)
 
-        cluster_data.register.append(
-            device.RegisterData(
-                name=register_data_name,
-                address_offset=register_data_address_offset,
-                size=register_data_size,
-                access=register_data_access,
-                alternate_register=register_data_alternate_register,
+        # Get register data class and append to list
+        register_list.append(
+            device.Register(
+                name=register_name,
+                address_offset=register_address_offset,
+                size=register_size,
+                access=register_access,
+                alternate_register=register_alternate_register,
+                dim=register_dim,
+                dim_increment=register_dim_increment,
                 description=register_data_description,
-                fields=fields_data,
+                fields=field_list,
             )
         )
 
-    return cluster_data
-
-
-def get_peripheral_registers_data_from_df(
-    df_registers, df_cluster_list, peripheral_name: str
-) -> device.RegistersData:
-
-    registers_data = device.RegistersData(cluster=[], register=[])
-
-    register_row_index_mask = (df_registers.index >= 3) & (
-        df_registers[0].notna()
+    # Get cluster data class
+    cluster = device.Cluster(
+        name=cluster_name,
+        address_offset=cluster_description,
+        dim=cluster_dim,
+        dim_increment=cluster_dim_increment,
+        register=register_list,
     )
-    register_row_index_list = df_registers.index[
-        register_row_index_mask
-    ].tolist()
 
-    if not register_row_index_list:
-        return registers_data
+    return cluster
 
-    for register_row_group_index, register_row_index in enumerate(
-        register_row_index_list
-    ):
-        register_row_group_start_index = register_row_index
-        if register_row_group_index < len(register_row_index_list) - 1:
-            register_row_group_end_index = (
-                register_row_index_list[register_row_group_index + 1] - 1
-            )
-        else:
-            register_row_group_end_index = df_registers.dropna(
-                how="all"
-            ).index[-1]
-        register_row_group = df_registers.loc[
-            register_row_group_start_index:register_row_group_end_index
-        ]
 
-        register_row = register_row_group.iloc[0]
+def get_registers_from_df(
+        df_register,
+        df_cluster_list,
+        peripheral_group_name: str
+) -> device.Registers:
 
-        register_data_name = str(register_row[0])
-        register_data_address_offset = str(register_row[1])
-        register_data_size = int(register_row[2])
-        register_data_access = str(register_row[3])
-        if register_data_access == "RO":
-            register_data_access = "read-only"
-        elif register_data_access == "WO":
-            register_data_access = "write-only"
-        else:
-            register_data_access = "read-write"
-        register_data_alternate_register = str(register_row[10])
-        if register_data_alternate_register == "":
-            register_data_alternate_register = None
-        register_data_description = (
-            peripheral_name + " " + str(register_row[4])
-        )
+    # Declare register data class list
+    register_list: List[device.Register] = []
 
-        field_row_group = []
-        for _, row in register_row_group.iterrows():
-            if row[5:9].notna().all():
-                field_row_group.append(row)
+    if df_register is not None:
+        # Get register row index in "Register" sheet
+        register_row_idx_mask = (df_register.index >= 2) & (df_register[0].notna())
+        register_row_idx_list = df_register.index[register_row_idx_mask].tolist()
 
-        fields_data_list: List[device.FieldData] = []
-
-        for field_row in field_row_group:
-            field_data_name = str(field_row[5])
-            field_data_access = str(field_row[6])
-            if field_data_access == "RO":
-                field_data_access = "read-only"
-            elif field_data_access == "WO":
-                field_data_access = "write-only"
-            else:
-                field_data_access = "read-write"
-            field_data_msb = int(field_row[7])
-            field_data_lsb = int(field_row[8])
-            if field_data_msb == field_data_lsb:
-                filed_data_description = (
-                    peripheral_name
-                    + " "
-                    + str(field_row[5])
-                    + " "
-                    + "Bit: "
-                    + str(field_row[9])
+        for register_idx, register_row_idx in enumerate(register_row_idx_list):
+            # Find register row group start / end index
+            register_row_group_start_idx = register_row_idx
+            if register_idx < len(register_row_idx_list) - 1:
+                register_row_group_end_row_idx = (
+                    register_row_idx_list[register_idx + 1] - 1
                 )
             else:
-                filed_data_description = (
-                    peripheral_name
-                    + " ["
-                    + str(field_data_msb - field_data_lsb)
-                    + ":0] "
-                    + "Bits: "
-                    + str(field_row[9])
+                register_row_group_end_row_idx = df_register.dropna(
+                    how="all"
+                ).index[-1]
+
+            # Get register row group
+            register_row_group = df_register.loc[
+                register_row_group_start_idx:
+                register_row_group_end_row_idx
+            ]
+
+            # Get register row in register row group
+            register_row = register_row_group.iloc[0]
+
+            # Get register information from register row
+            register_name = str(register_row[0])
+            register_address_offset = str(register_row[1])
+            register_size = str(register_row[2])
+            register_access = str(register_row[3])
+            if register_access == "RO" or register_access == "R":
+                register_access = "read-only"
+            elif register_access == "WO" or register_access == "W":
+                register_access = "write-only"
+            else:
+                register_access = "read-write"
+            if pandas.isna(register_row[10]):
+                register_alternate_register = ""
+            else:
+                register_alternate_register = str(register_row[10])
+            if pandas.isna(register_row[11]):
+                register_dim = ""
+            else:
+                register_dim = str(register_row[11])
+            if pandas.isna(register_row[12]):
+                register_dim_increment = ""
+            else:
+                register_dim_increment = str(register_row[12])
+            register_data_description = (
+                peripheral_group_name +
+                " " +
+                str(register_row[4])
+            )
+
+            # Get field row list in register row group
+            field_row_list = []
+            for _, row in register_row_group.iterrows():
+                if (
+                    pandas.isna(row[5])
+                    or pandas.isna(row[6])
+                    or pandas.isna(row[7])
+                    or pandas.isna(row[8])
+                ):
+                    continue
+                else:
+                    field_row_list.append(row)
+
+            # Get field class data list
+            field_list: List[device.Field] = []
+            for field_row in field_row_list:
+                field_name = str(field_row[5])
+                field_access = str(field_row[6])
+                if field_access == "RO":
+                    field_access = "read-only"
+                elif field_access == "WO":
+                    field_access = "write-only"
+                else:
+                    field_access = "read-write"
+                field_msb = str(field_row[7])
+                field_lsb = str(field_row[8])
+                if field_msb == field_lsb:
+                    filed_data_description = (
+                        peripheral_group_name
+                        + " "
+                        + register_name
+                        + " "
+                        + field_name
+                        + " "
+                        + "Bit: "
+                        + str(field_row[9])
+                    )
+                else:
+                    filed_data_description = (
+                        peripheral_group_name
+                        + " "
+                        + register_name
+                        + " "
+                        + field_name
+                        + " ["
+                        + str(int(field_msb) - int(field_lsb))
+                        + ":0] "
+                        + "Bits: "
+                        + str(field_row[9])
+                    )
+                # Get field data class and append to list
+                field_list.append(
+                    device.Field(
+                        name=field_name,
+                        msb=field_msb,
+                        lsb=field_lsb,
+                        access=field_access,
+                        description=filed_data_description,
+                    )
                 )
-            fields_data_list.append(
-                device.FieldData(
-                    name=field_data_name,
-                    msb=field_data_msb,
-                    lsb=field_data_lsb,
-                    access=field_data_access,
-                    description=filed_data_description,
+
+            # Get register data class and append to list
+            register_list.append(
+                device.Register(
+                    name=register_name,
+                    address_offset=register_address_offset,
+                    size=register_size,
+                    access=register_access,
+                    alternate_register=register_alternate_register,
+                    dim=register_dim,
+                    dim_increment=register_dim_increment,
+                    description=register_data_description,
+                    fields=field_list,
                 )
             )
-        fields_data = device.FieldsData(field=fields_data_list)
 
-        registers_data.register.append(
-            device.RegisterData(
-                name=register_data_name,
-                address_offset=register_data_address_offset,
-                size=register_data_size,
-                access=register_data_access,
-                alternate_register=register_data_alternate_register,
-                description=register_data_description,
-                fields=fields_data,
-            )
-        )
+    # Declare cluster data class list
+    cluster_list: List[device.Cluster] = []
 
-    if df_cluster_list is not None:
-        for df_cluster in df_cluster_list:
-            registers_data.cluster.append(
-                get_peripheral_registers_cluster_data_from_df(
-                    df_cluster, peripheral_name
-                )
-            )
+    # Get cluster data class and append to list
+    for df_cluster in df_cluster_list:
+        cluster = get_cluster_from_df(df_cluster, peripheral_group_name)
+        cluster_list.append(cluster)
 
-    return registers_data
+    # Get registers data class
+    registers = device.Registers(
+        cluster=cluster_list,
+        register=register_list
+    )
+
+    return registers
 
 
-def get_peripheral_interrupt_data_list_from_df(
-    df_interrupts, peripheral_name: str
-) -> List[device.InterruptData]:
+def get_interrupt_list_from_df(
+    df_interrupt, peripheral_name: str
+) -> List[device.Interrupt]:
 
-    interrupt_data_list: List[device.InterruptData] = []
-
-    for index, row in df_interrupts.iterrows():
+    interrupt_list: List[device.Interrupt] = []
+    for index, row in df_interrupt.iterrows():
         if index == 0:
             continue
-        if (
+        elif (
             pandas.isna(row.iloc[0])
             or pandas.isna(row.iloc[1])
             or pandas.isna(row.iloc[2])
         ):
             continue
-
-        interrupt_data_name = str(row.iloc[0])
-        interrupt_data_value = int(row.iloc[1])
-        interrupt_data_description = peripheral_name + " " + str(row.iloc[2])
-
-        interrupt_data_list.append(
-            device.InterruptData(
-                name=interrupt_data_name,
-                value=interrupt_data_value,
-                description=interrupt_data_description,
+        else:
+            interrupt_name = str(row.iloc[0])
+            interrupt_value = str(row.iloc[1])
+            interrupt_description = peripheral_name + " " + str(row.iloc[2])
+            interrupt_list.append(
+                device.Interrupt(
+                    name=interrupt_name,
+                    value=interrupt_value,
+                    description=interrupt_description,
+                )
             )
-        )
 
-    return interrupt_data_list
+    return interrupt_list
 
 
-def get_peripheral_data_from_excel(
-    peripheral_excel_file_path: str,
-) -> device.PeripheralData | None:
+def get_peripheral_from_excel(
+    file_path: str,
+) -> device.Peripheral | None:
 
     try:
-        df_excel_file = pandas.ExcelFile(
-            peripheral_excel_file_path, engine="openpyxl"
+        df_excel = pandas.ExcelFile(
+            file_path, engine="openpyxl"
         )
+
+        sheet_name_list = df_excel.sheet_names
         df_basic = pandas.read_excel(
-            peripheral_excel_file_path,
+            file_path,
             sheet_name="Basic",
             header=None,
             engine="openpyxl",
         )
-        df_interrupts = pandas.read_excel(
-            peripheral_excel_file_path,
-            sheet_name="Interrupts",
-            header=None,
-            engine="openpyxl",
-        )
-        df_registers = pandas.read_excel(
-            peripheral_excel_file_path,
-            sheet_name="Registers",
-            header=None,
-            engine="openpyxl",
-        )
 
-        excel_file_sheet_name_list = df_excel_file.sheet_names
-        excel_file_cluster_sheet_name_list = [
-            sheet_name
-            for sheet_name in excel_file_sheet_name_list
-            if sheet_name.startswith("Cluster")
-        ]
+        if "Interrupt" in sheet_name_list:
+            df_interrupts = pandas.read_excel(
+                file_path,
+                sheet_name="Interrupt",
+                header=None,
+                engine="openpyxl",
+            )
+        else:
+            df_interrupts = None
 
-        df_cluster_dict = {}
-        for cluster_sheet_name in excel_file_cluster_sheet_name_list:
+        if "Register" in sheet_name_list:
+            df_register = pandas.read_excel(
+                file_path,
+                sheet_name="Register",
+                header=None,
+                engine="openpyxl",
+            )
+        else:
+            df_register = None
+
+        cluster_sheet_name_list = []
+        for sheet_name in sheet_name_list:
+            if sheet_name.startswith("Cluster"):
+                cluster_sheet_name_list.append(sheet_name)
+
+        df_cluster_list = []
+        for cluster_sheet_name in cluster_sheet_name_list:
             df_cluster = pandas.read_excel(
-                peripheral_excel_file_path,
+                file_path,
                 sheet_name=cluster_sheet_name,
                 header=None,
                 engine="openpyxl",
             )
-            df_cluster_dict[cluster_sheet_name] = df_cluster
+            df_cluster_list.append(df_cluster)
     except Exception as e:
-        print(f"[Parse Excel] Open {peripheral_excel_file_path} FAILED. {e}")
+        print(f"[Parse Excel] Open {file_path} FAILED. {e}")
         return None
 
-    peripheral_data_name = str(df_basic.iloc[0, 1])
-    peripheral_data_group_name = str(df_basic.iloc[2, 1])
-    peripheral_data_header_struct_name = str(df_basic.iloc[1, 1])
-    peripheral_data_base_address = str(df_basic.iloc[3, 1])
-    peripheral_data_size = int(df_basic.iloc[5, 1])
-    peripheral_data_description = str(df_basic.iloc[6, 1])
+    name = str(df_basic.iloc[0, 1])
+    if pandas.isna(df_basic.iloc[1, 1]):
+        header_struct_name = ""
+    else:
+        header_struct_name = str(df_basic.iloc[1, 1])
+    if pandas.isna(df_basic.iloc[2, 1]):
+        group_name = ""
+    else:
+        group_name = str(df_basic.iloc[2, 1])
+    if pandas.isna(df_basic.iloc[3, 1]):
+        base_address = "0x00000000"
+    else:
+        base_address = str(df_basic.iloc[3, 1])
+    if pandas.isna(df_basic.iloc[5, 1]):
+        size = ""
+    else:
+        size = str(df_basic.iloc[5, 1])
+    if pandas.isna(df_basic.iloc[6, 1]):
+        description = ""
+    else:
+        description = str(df_basic.iloc[6, 1])
+    if pandas.isna(df_basic.iloc[8, 1]):
+        derived_from = ""
+    else:
+        derived_from = str(df_basic.iloc[8, 1])
 
-    peripheral_address_block_data_size = f"0x{int(str(df_basic.iloc[4, 1]), 16) - int(str(df_basic.iloc[3, 1]), 16):08X}"
+    if df_interrupts is not None:
+        interrupt_list = get_interrupt_list_from_df(
+            df_interrupts, name
+        )
+    else:
+        interrupt_list = []
 
-    peripheral_address_block_data = device.AddressBlockData(
-        usage="registers",
-        offset="0x0",
-        size=peripheral_address_block_data_size,
-    )
+    if derived_from == "":
+        if pandas.isna(df_basic.iloc[3, 1]) or pandas.isna(df_basic.iloc[4, 1]):
+            address_block = None
+        else:
+            base = int(str(df_basic.iloc[3, 1]), 16)
+            limit = int(str(df_basic.iloc[4, 1]), 16)
+            size = f"0x{limit - base:08X}"
+            address_block = device.AddressBlock(
+                usage="registers",
+                offset="0x0",
+                size=size,
+            )
+    else:
+        address_block = None
 
-    if df_cluster_dict is not None:
-        for cluster_sheet_name, df_cluster in df_cluster_dict.items():
-            if pandas.isna(df_cluster.iloc[0, 1]):
-                pass
-            else:
-                excel_file_path_inherited = os.path.join(
-                    os.path.dirname(peripheral_excel_file_path),
-                    f"{str(df_registers.iloc[0, 1])}.xlsx",
+    if derived_from == "":
+        if (df_register is not None) or (df_cluster_list != []):
+            if group_name == "":
+                registers = get_registers_from_df(
+                    df_register, df_cluster_list, group_name
                 )
-                try:
-                    df_cluster_inherited = pandas.read_excel(
-                        excel_file_path_inherited,
-                        sheet_name=cluster_sheet_name,
-                        header=None,
-                        engine="openpyxl",
-                    )
-                    df_cluster_dict[cluster_sheet_name] = df_cluster_inherited
-                except Exception as e:
-                    print(
-                        f"[Parse Excel] Open {excel_file_path_inherited} FAILED. {e}"
-                    )
-                    return None
-        df_cluster_list = list(df_cluster_dict.values())
+            else:
+                registers = get_registers_from_df(
+                    df_register, df_cluster_list, name
+                )
+        else:
+            registers = None
     else:
-        df_cluster_list = None
+        registers = None
 
-    if pandas.isna(df_registers.iloc[0, 1]):
-        peripheral_registers_data = get_peripheral_registers_data_from_df(
-            df_registers, df_cluster_list, peripheral_data_name
-        )
-    else:
-        excel_file_path_inherited = os.path.join(
-            os.path.dirname(peripheral_excel_file_path),
-            f"{str(df_registers.iloc[0, 1])}.xlsx",
-        )
-        try:
-            df_registers_inherited = pandas.read_excel(
-                excel_file_path_inherited,
-                sheet_name="Registers",
-                header=None,
-                engine="openpyxl",
-            )
-            peripheral_registers_data = get_peripheral_registers_data_from_df(
-                df_registers_inherited,
-                df_cluster_list,
-                peripheral_data_name,
-            )
-        except Exception as e:
-            print(
-                f"[Parse Excel] Open {excel_file_path_inherited} FAILED. {e}"
-            )
-            return None
-
-    peripheral_interrupt_data = get_peripheral_interrupt_data_list_from_df(
-        df_interrupts, peripheral_data_name
+    peripheral = device.Peripheral(
+        derived_from=derived_from,
+        name=name,
+        group_name=group_name,
+        header_struct_name=header_struct_name,
+        base_address=base_address,
+        size=size,
+        description=description,
+        address_block=address_block,
+        registers=registers,
+        interrupt=interrupt_list,
     )
 
-    peripheral_data = device.PeripheralData(
-        name=peripheral_data_name,
-        group_name=peripheral_data_group_name,
-        header_struct_name=peripheral_data_header_struct_name,
-        base_address=peripheral_data_base_address,
-        size=peripheral_data_size,
-        description=peripheral_data_description,
-        address_block=peripheral_address_block_data,
-        registers=peripheral_registers_data,
-        interrupt=peripheral_interrupt_data,
-    )
-
-    return peripheral_data
+    return peripheral
 
 
-def get_peripherals_data_from_excel(
-    excel_folder_path: str,
-) -> device.PeripheralsData | None:
+def get_peripherals_from_folder(
+    folder_path: str,
+) -> device.Peripherals | None:
 
-    excel_folder = Path(excel_folder_path)
-    peripheral_data_list: List[device.PeripheralData] = []
+    folder = Path(folder_path)
 
+    peripheral_list: List[device.Peripheral] = []
     for excel_file in sorted(
-        excel_folder.glob("*.xlsx"), key=lambda p: p.name
+        folder.glob("*.xlsx"), key=lambda p: p.name
     ):
         if excel_file.name in ["CPU.xlsx", "BasicInformation.xlsx"]:
             continue
-        peripheral_excel_file_path = str(excel_file)
-        peripheral_data = get_peripheral_data_from_excel(
-            peripheral_excel_file_path
-        )
-        if peripheral_data is not None:
-            peripheral_data_list.append(peripheral_data)
+        else:
+            peripheral = get_peripheral_from_excel(str(excel_file))
+            if peripheral is not None:
+                peripheral_list.append(peripheral)
 
-    if not peripheral_data_list:
-        return None
-    else:
-        peripherals_data = device.PeripheralsData(
-            peripheral=peripheral_data_list
-        )
-        return peripherals_data
+    peripherals = device.Peripherals(
+        peripheral=peripheral_list
+    )
+    return peripherals
 
 
-def get_cpu_data_from_excel(excel_folder_path: str) -> device.CpuData | None:
+def get_cpu_from_folder(folder_path: str) -> device.Cpu | None:
 
-    excel_folder = Path(excel_folder_path)
-    cpu_excel_file_path = os.path.join(excel_folder, "CPU.xlsx")
+    folder = Path(folder_path)
 
+    cpu_excel_file_path = os.path.join(folder, "CPU.xlsx")
     try:
         df_cpu = pandas.read_excel(
             cpu_excel_file_path, header=None, engine="openpyxl"
@@ -454,85 +520,85 @@ def get_cpu_data_from_excel(excel_folder_path: str) -> device.CpuData | None:
         print(f"[Parse Excel] Open CPU.xlsx FAILED. {e}")
         return None
 
-    cpu_data_name = str(df_cpu.iloc[0, 1])
-    cpu_data_revision = str(df_cpu.iloc[1, 1])
-    cpu_data_endian = str(df_cpu.iloc[11, 1])
-    cpu_data_nvic_prio_bits = int(df_cpu.iloc[3, 1])
-    cpu_data_vendor_systick_config = str(df_cpu.iloc[4, 1]).lower() == "true"
-    cpu_data_mpu_present = str(df_cpu.iloc[2, 1]).lower() == "true"
-    cpu_data_fpu_present = str(df_cpu.iloc[5, 1]).lower() == "true"
-    cpu_data_fpu_dp = str(df_cpu.iloc[6, 1]).lower() == "true"
-    cpu_data_fpu_icache_present = str(df_cpu.iloc[7, 1]).lower() == "true"
-    cpu_data_fpu_dcache_present = str(df_cpu.iloc[8, 1]).lower() == "true"
-    cpu_data_fpu_itcm = str(df_cpu.iloc[9, 1]).lower() == "true"
-    cpu_data_fpu_dtcm = str(df_cpu.iloc[10, 1]).lower() == "true"
+    name = str(df_cpu.iloc[0, 1])
+    revision = str(df_cpu.iloc[1, 1])
+    endian = str(df_cpu.iloc[11, 1])
+    nvic_prio_bits = str(df_cpu.iloc[3, 1])
+    vendor_systick_config = str(df_cpu.iloc[4, 1]).lower() == "true"
+    mpu_present = str(df_cpu.iloc[2, 1]).lower() == "true"
+    fpu_present = str(df_cpu.iloc[5, 1]).lower() == "true"
+    fpu_dp = str(df_cpu.iloc[6, 1]).lower() == "true"
+    icache_present = str(df_cpu.iloc[7, 1]).lower() == "true"
+    dcache_present = str(df_cpu.iloc[8, 1]).lower() == "true"
+    itcm_present = str(df_cpu.iloc[9, 1]).lower() == "true"
+    dtcm_present = str(df_cpu.iloc[10, 1]).lower() == "true"
 
-    cpu_data = device.CpuData(
-        name=cpu_data_name,
-        revision=cpu_data_revision,
-        endian=cpu_data_endian,
-        nvic_prio_bits=cpu_data_nvic_prio_bits,
-        vendor_systick_config=cpu_data_vendor_systick_config,
-        mpu_present=cpu_data_mpu_present,
-        fpu_present=cpu_data_fpu_present,
-        fpu_dp=cpu_data_fpu_dp,
-        icache_present=cpu_data_fpu_icache_present,
-        dcache_present=cpu_data_fpu_dcache_present,
-        itcm_present=cpu_data_fpu_itcm,
-        dtcm_present=cpu_data_fpu_dtcm,
+    cpu = device.Cpu(
+        name=name,
+        revision=revision,
+        endian=endian,
+        nvic_prio_bits=nvic_prio_bits,
+        vendor_systick_config=vendor_systick_config,
+        mpu_present=mpu_present,
+        fpu_present=fpu_present,
+        fpu_dp=fpu_dp,
+        icache_present=icache_present,
+        dcache_present=dcache_present,
+        itcm_present=itcm_present,
+        dtcm_present=dtcm_present,
     )
 
-    return cpu_data
+    return cpu
 
 
-def get_device_data_from_excel(
-    excel_folder_path: str,
-) -> device.DeviceData | None:
+def get_device_data_from_folder(
+    folder_path: str,
+) -> device.Device | None:
 
-    excel_folder = Path(excel_folder_path)
-    basic_information_excel_file_path = os.path.join(
-        excel_folder, "BasicInformation.xlsx"
-    )
+    folder = Path(folder_path)
 
+    basic_excel_file_path = os.path.join(folder, "BasicInformation.xlsx")
     try:
-        df_basic_information = pandas.read_excel(
-            basic_information_excel_file_path, header=None, engine="openpyxl"
+        df_basic = pandas.read_excel(
+            basic_excel_file_path, header=None, engine="openpyxl"
         )
     except Exception as e:
         print(f"[Parse Excel] Open BasicInformation.xlsx FAILED. {e}")
         return None
 
-    cpu_data = get_cpu_data_from_excel(excel_folder_path)
-    peripheral_data = get_peripherals_data_from_excel(excel_folder_path)
 
-    device_data_name = str(df_basic_information.iloc[0, 1])
-    device_data_version = str(df_basic_information.iloc[1, 1])
-    device_data_series = str(df_basic_information.iloc[2, 1])
-    device_data_vendor = str(df_basic_information.iloc[3, 1])
-    device_data_vendor_id = str(df_basic_information.iloc[4, 1])
-    device_data_description = str(df_basic_information.iloc[5, 1])
-    device_data_address_unit_bits = int(df_basic_information.iloc[6, 1])
-    device_data_width = int(df_basic_information.iloc[7, 1])
-    device_data_size = int(df_basic_information.iloc[8, 1])
-    device_data_reset_value = str(df_basic_information.iloc[9, 1])
-    device_data_reset_mask = str(df_basic_information.iloc[10, 1])
 
-    if (cpu_data is not None) and (peripheral_data is not None):
-        device_data = device.DeviceData(
-            name=device_data_name,
-            version=device_data_version,
-            series=device_data_series,
-            vendor=device_data_vendor,
-            vendor_id=device_data_vendor_id,
-            description=device_data_description,
-            address_unit_bits=device_data_address_unit_bits,
-            width=device_data_width,
-            size=device_data_size,
+    name = str(df_basic.iloc[0, 1])
+    version = str(df_basic.iloc[1, 1])
+    series = str(df_basic.iloc[2, 1])
+    vendor = str(df_basic.iloc[3, 1])
+    vendor_id = str(df_basic.iloc[4, 1])
+    description = str(df_basic.iloc[5, 1])
+    address_unit_bits = str(df_basic.iloc[6, 1])
+    width = str(df_basic.iloc[7, 1])
+    size = str(df_basic.iloc[8, 1])
+    reset_value = str(df_basic.iloc[9, 1])
+    reset_mask = str(df_basic.iloc[10, 1])
+
+    cpu = get_cpu_from_folder(folder_path)
+    peripheral = get_peripherals_from_folder(folder_path)
+
+    if (cpu is not None) and (peripheral is not None):
+        device_data = device.Device(
+            name=name,
+            version=version,
+            series=series,
+            vendor=vendor,
+            vendor_id=vendor_id,
+            description=description,
+            address_unit_bits=address_unit_bits,
+            width=width,
+            size=size,
             access="read-write",
-            reset_value=device_data_reset_value,
-            reset_mask=device_data_reset_mask,
-            cpu=cpu_data,
-            peripherals=peripheral_data,
+            reset_value=reset_value,
+            reset_mask=reset_mask,
+            cpu=cpu,
+            peripherals=peripheral,
         )
         return device_data
     else:

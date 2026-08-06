@@ -3,83 +3,81 @@ from typing import List
 
 
 @dataclass
-class FieldData:
+class Field:
     name: str
-    msb: int
-    lsb: int
+    msb: str
+    lsb: str
     access: str
     description: str
 
 
 @dataclass
-class FieldsData:
-    field: List[FieldData] = field(default_factory=list)
-
-
-@dataclass
-class RegisterData:
+class Register:
     name: str
     address_offset: str
-    size: int
+    size: str
     access: str
-    alternate_register: str | None
+    alternate_register: str
+    dim: str
+    dim_increment: str
     description: str
-    fields: FieldsData
+    fields: List[Field] = field(default_factory=list)
 
 
 @dataclass
-class ClusterData:
+class Cluster:
     name: str
     address_offset: str
-    dim: int
-    dim_increment: int
-    register: List[RegisterData] = field(default_factory=list)
+    dim: str
+    dim_increment: str
+    register: List[Register] = field(default_factory=list)
 
 
 @dataclass
-class RegistersData:
-    cluster: List[ClusterData] = field(default_factory=list)
-    register: List[RegisterData] = field(default_factory=list)
+class Registers:
+    cluster: List[Cluster] = field(default_factory=list)
+    register: List[Register] = field(default_factory=list)
 
 
 @dataclass
-class InterruptData:
+class Interrupt:
     name: str
-    value: int
+    value: str
     description: str
 
 
 @dataclass
-class AddressBlockData:
+class AddressBlock:
     usage: str
     offset: str
     size: str
 
 
 @dataclass
-class PeripheralData:
+class Peripheral:
+    derived_from: str
     name: str
     group_name: str
     header_struct_name: str
     base_address: str
-    size: int
+    size: str
     description: str
-    address_block: AddressBlockData
-    registers: RegistersData
-    interrupt: List[InterruptData] = field(default_factory=list)
+    address_block: AddressBlock | None
+    registers: Registers | None
+    interrupt: List[Interrupt] = field(default_factory=list)
 
 
 @dataclass
-class PeripheralsData:
-    peripheral: List[PeripheralData] = field(default_factory=list)
+class Peripherals:
+    peripheral: List[Peripheral] = field(default_factory=list)
 
 
 @dataclass
-class CpuData:
+class Cpu:
     name: str
     revision: str
     endian: str
-    nvic_prio_bits: int
+    nvic_prio_bits: str
     vendor_systick_config: bool
     mpu_present: bool
     fpu_present: bool
@@ -91,18 +89,18 @@ class CpuData:
 
 
 @dataclass
-class DeviceData:
+class Device:
     name: str
     version: str
     series: str
     vendor: str
     vendor_id: str
     description: str
-    address_unit_bits: int
-    width: int
-    size: int
+    address_unit_bits: str
+    width: str
+    size: str
     access: str
     reset_value: str
     reset_mask: str
-    cpu: CpuData
-    peripherals: PeripheralsData
+    cpu: Cpu
+    peripherals: Peripherals
